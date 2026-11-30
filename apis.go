@@ -50,7 +50,7 @@ var (
 		Url:    "/merchant/invoice/",
 		Method: http.MethodGet,
 	}
-	// TinoGetUser [Хэрэглэгчийн мэдээлэл авах]
+	// TinoGetUser [Mini-app хэрэглэгчийн мэдээлэл авах] — зөвхөн mini-app-д ашиглана.
 	TinoGetUser = api{
 		Url:    "/auth/miniapp/",
 		Method: http.MethodGet,

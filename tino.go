@@ -56,7 +56,8 @@ type Tino interface {
 	// CheckInvoice [Нэхэмжлэхийн төлөв шалгах]
 	CheckInvoice(invoiceId string) (*InvoiceCheckResponse, error)
 
-	// GetUser [Хэрэглэгчийн мэдээлэл авах]
+	// GetUser [Mini-app хэрэглэгчийн мэдээлэл авах] — зөвхөн mini-app-д ашиглана.
+	// token is the mini-app auth token; merchant (QR invoice) flows do not use it.
 	GetUser(token string) (*UserInfoResponse, error)
 
 	// SendNotification [Mini-app хэрэглэгчид push notification илгээх]
@@ -184,7 +185,9 @@ func (t *tino) CheckInvoice(invoiceId string) (*InvoiceCheckResponse, error) {
 	return &response, nil
 }
 
-// GetUser [Хэрэглэгчийн мэдээлэл авах]
+// GetUser [Mini-app хэрэглэгчийн мэдээлэл авах] — зөвхөн mini-app-д ашиглана.
+// token is the mini-app auth token, looked up at /auth/miniapp/{token};
+// merchant (QR invoice) flows do not use it.
 func (t *tino) GetUser(token string) (*UserInfoResponse, error) {
 	// An empty token used to produce a request to the bare collection endpoint
 	// "/auth/miniapp/" rather than a lookup for one user.
