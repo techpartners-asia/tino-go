@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +67,29 @@ type Tino interface {
 
 	// CheckAutoSettlementOutbox [Авто тооцооны outbox invoice шалгах]
 	CheckAutoSettlementOutbox(invoiceId string) (*AutoSettlementOutboxResponse, error)
+
+	// GetMerchantUser [Төлбөр хийсэн хэрэглэгчийн мэдээлэл авах]
+	// userID comes from [InvoiceCheckData.UserID]. A 404 is an *[APIError].
+	GetMerchantUser(userID string) (*MerchantUser, error)
+
+	// ListCoupons [Merchant-д боломжтой купонуудын жагсаалт]
+	ListCoupons() ([]Coupon, error)
+
+	// AssignCoupon [Хэрэглэгчид купон олгох]
+	// Sends req.RequestID as both the body field and the Idempotency-Key
+	// header. Created is true for 201, false when 200 replays an earlier
+	// assignment. Errors are *[APIError]: 404 unknown user/coupon, 409 same
+	// request_id with a different user or coupon, 422 cannot assign.
+	AssignCoupon(couponID string, req AssignCouponRequest) (*AssignCouponResponse, error)
+
+	// ListUserCoupons [Хэрэглэгчийн купонуудын жагсаалт]
+	// page defaults to 1 and pageSize to 20 (max 100) on Tino's side when <= 0.
+	ListUserCoupons(userID string, page, pageSize int) (*UserCouponList, error)
+
+	// CancelUserCoupon [Олгосон купон цуцлах]
+	// userCouponID is the id from [AssignCoupon]. 409 (*[APIError]) means the
+	// coupon was already used.
+	CancelUserCoupon(userCouponID string) (*UserCoupon, error)
 }
 
 // Option defines an option for tino initialization.
@@ -265,4 +290,112 @@ func (t *tino) SendNotification(req *NotificationRequest) (*NotificationResponse
 	}
 
 	return &response, nil
+}
+
+// GetMerchantUser [Төлбөр хийсэн хэрэглэгчийн мэдээлэл авах]
+func (t *tino) GetMerchantUser(userID string) (*MerchantUser, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, errors.New("tino: user id is required")
+	}
+
+	var response MerchantUserResponse
+	if err := t.httpRequest(t.baseUrl, nil, &response, TinoMerchantUser, userID, nil); err != nil {
+		return nil, err
+	}
+	if !response.Status {
+		return nil, fmt.Errorf("tino: get merchant user failed: %s",
+			messageOr(response.Message, "gateway returned an unsuccessful status"))
+	}
+
+	return &response.Data, nil
+}
+
+// ListCoupons [Merchant-д боломжтой купонуудын жагсаалт]
+func (t *tino) ListCoupons() ([]Coupon, error) {
+	var response CouponListResponse
+	if err := t.httpRequest(t.baseUrl, nil, &response, TinoCouponList, "", nil); err != nil {
+		return nil, err
+	}
+	if !response.Status {
+		return nil, fmt.Errorf("tino: list coupons failed: %s",
+			messageOr(response.Message, "gateway returned an unsuccessful status"))
+	}
+
+	return response.Data, nil
+}
+
+// AssignCoupon [Хэрэглэгчид купон олгох]
+// RequestID, when set, is sent in the body and as the Idempotency-Key header.
+func (t *tino) AssignCoupon(couponID string, req AssignCouponRequest) (*AssignCouponResponse, error) {
+	if strings.TrimSpace(couponID) == "" {
+		return nil, errors.New("tino: coupon id is required")
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		return nil, errors.New("tino: user id is required")
+	}
+
+	var headers map[string]string
+	if req.RequestID != "" {
+		headers = map[string]string{"Idempotency-Key": req.RequestID}
+	}
+
+	var response UserCouponResponse
+	status, err := t.do(t.baseUrl, req, &response, TinoCouponAssign, couponID, "/assign", nil, headers)
+	if err != nil {
+		return nil, err
+	}
+	if !response.Status {
+		return nil, fmt.Errorf("tino: assign coupon failed: %s",
+			messageOr(response.Message, "gateway returned an unsuccessful status"))
+	}
+
+	return &AssignCouponResponse{
+		UserCoupon: response.Data,
+		Created:    status == http.StatusCreated,
+	}, nil
+}
+
+// ListUserCoupons [Хэрэглэгчийн купонуудын жагсаалт]
+// page and pageSize are sent only when positive.
+func (t *tino) ListUserCoupons(userID string, page, pageSize int) (*UserCouponList, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, errors.New("tino: user id is required")
+	}
+
+	query := url.Values{}
+	if page > 0 {
+		query.Set("page", strconv.Itoa(page))
+	}
+	if pageSize > 0 {
+		query.Set("page_size", strconv.Itoa(pageSize))
+	}
+
+	var response UserCouponListResponse
+	if _, err := t.do(t.baseUrl, nil, &response, TinoUserCoupons, userID, "/coupons", query, nil); err != nil {
+		return nil, err
+	}
+	if !response.Status {
+		return nil, fmt.Errorf("tino: list user coupons failed: %s",
+			messageOr(response.Message, "gateway returned an unsuccessful status"))
+	}
+
+	return &response.Data, nil
+}
+
+// CancelUserCoupon [Олгосон купон цуцлах]
+func (t *tino) CancelUserCoupon(userCouponID string) (*UserCoupon, error) {
+	if strings.TrimSpace(userCouponID) == "" {
+		return nil, errors.New("tino: user coupon id is required")
+	}
+
+	var response UserCouponResponse
+	if _, err := t.do(t.baseUrl, nil, &response, TinoUserCouponCancel, userCouponID, "/cancel", nil, nil); err != nil {
+		return nil, err
+	}
+	if !response.Status {
+		return nil, fmt.Errorf("tino: cancel user coupon failed: %s",
+			messageOr(response.Message, "gateway returned an unsuccessful status"))
+	}
+
+	return &response.Data, nil
 }

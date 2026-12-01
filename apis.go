@@ -66,6 +66,34 @@ var (
 		Url:    "/merchant/settlements/auto-settlement-outbox/invoice/",
 		Method: http.MethodGet,
 	}
+	// TinoMerchantUser [Төлбөр хийсэн хэрэглэгчийн мэдээлэл авах]
+	TinoMerchantUser = api{
+		Url:    "/merchant/users/",
+		Method: http.MethodGet,
+	}
+	// TinoCouponList [Merchant-д боломжтой купонуудын жагсаалт]
+	TinoCouponList = api{
+		Url:    "/merchant/coupons",
+		Method: http.MethodGet,
+	}
+	// TinoCouponAssign [Хэрэглэгчид купон олгох]
+	// Url suffix only — the path is /merchant/coupons/{coupon_id}/assign.
+	TinoCouponAssign = api{
+		Url:    "/merchant/coupons/",
+		Method: http.MethodPost,
+	}
+	// TinoUserCoupons [Хэрэглэгчийн купонуудын жагсаалт]
+	// Url suffix only — the path is /merchant/users/{user_id}/coupons.
+	TinoUserCoupons = api{
+		Url:    "/merchant/users/",
+		Method: http.MethodGet,
+	}
+	// TinoUserCouponCancel [Олгосон купон цуцлах]
+	// Url suffix only — the path is /merchant/user-coupons/{user_coupon_id}/cancel.
+	TinoUserCouponCancel = api{
+		Url:    "/merchant/user-coupons/",
+		Method: http.MethodPost,
+	}
 )
 
 // buildURL [Internal: URL-ийг аюулгүйгээр угсрах]
@@ -142,12 +170,7 @@ func finish(res *resty.Response, result any) error {
 	}
 
 	if !res.IsSuccess() {
-		return fmt.Errorf(
-			"%s-Tino response error: %s (Status: %d)",
-			time.Now().Format("2006-01-02 15:04:05"),
-			truncateBody(body),
-			res.StatusCode(),
-		)
+		return newAPIError(res.StatusCode(), body)
 	}
 
 	if result == nil {
@@ -169,6 +192,53 @@ func finish(res *resty.Response, result any) error {
 	}
 
 	return nil
+}
+
+// APIError [Tino-ийн 401/403-аас бусад алдааны хариу]
+//
+// Returned for every non-2xx reply except 401/403, which stay [ErrUnauthorized].
+// Use [errors.As] to tell 404, 409, 422 and 5xx apart:
+//
+//	var apiErr *tino.APIError
+//	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict { ... }
+//
+// Error() keeps the text the SDK has always produced, including the
+// "(Status: NNN)" suffix, so callers that match on it keep working.
+type APIError struct {
+	// StatusCode is the HTTP status of the reply.
+	StatusCode int
+	// Message is the body's "message", empty when the body was not Tino's JSON.
+	Message string
+	// MessageKey is the body's "message_key" (e.g. "payments.invoice.not_found").
+	MessageKey string
+
+	text string
+}
+
+// Error implements error.
+func (e *APIError) Error() string { return e.text }
+
+// newAPIError builds an APIError from a non-2xx reply, decoding Tino's
+// {"status":false,"message":...,"message_key":...} body when it is one.
+func newAPIError(status int, body []byte) *APIError {
+	e := &APIError{
+		StatusCode: status,
+		text: fmt.Sprintf(
+			"%s-Tino response error: %s (Status: %d)",
+			time.Now().Format("2006-01-02 15:04:05"),
+			truncateBody(body),
+			status,
+		),
+	}
+	var parsed struct {
+		Message    string `json:"message"`
+		MessageKey string `json:"message_key"`
+	}
+	if json.Unmarshal(body, &parsed) == nil {
+		e.Message = parsed.Message
+		e.MessageKey = parsed.MessageKey
+	}
+	return e
 }
 
 // newRequest builds a request carrying the bearer token and JSON body.
@@ -227,18 +297,34 @@ func (t *tino) httpRequestBasicAuth(baseURL string, body any, result any, endpoi
 // urlExt: URL-д залгагдах нэмэлт ID (invoice_id г.м) — дотооддоо escape хийгдэнэ
 // query: Query parameter-ууд (заавал биш)
 func (t *tino) httpRequest(baseUrl string, body any, result any, endpoint api, urlExt string, query url.Values) error {
+	_, err := t.do(baseUrl, body, result, endpoint, urlExt, "", query, nil)
+	return err
+}
+
+// do is httpRequest plus a path suffix after the segment (for
+// /merchant/coupons/{id}/assign), extra headers, and the HTTP status of a
+// successful reply (200 vs 201 matters for coupon assignment).
+func (t *tino) do(baseUrl string, body any, result any, endpoint api, urlExt, pathSuffix string, query url.Values, headers map[string]string) (int, error) {
 	token := t.Token()
 	if token.IsZero() {
 		// The SDK no longer authenticates behind the caller's back, so an
 		// absent token is reported rather than quietly fetched.
-		return ErrNoToken
+		return 0, ErrNoToken
 	}
 
-	target := buildURL(baseUrl, endpoint, urlExt, query)
+	target := buildURL(baseUrl, endpoint, urlExt, nil) + pathSuffix
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
 
-	res, err := t.newRequest(token.AccessToken, body).Execute(endpoint.Method, target)
+	req := t.newRequest(token.AccessToken, body)
+	for k, v := range headers {
+		req.SetHeader(k, v)
+	}
+
+	res, err := req.Execute(endpoint.Method, target)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	// A 401/403 means the token was rejected — revoked, or expired earlier
@@ -252,11 +338,11 @@ func (t *tino) httpRequest(baseUrl string, body any, result any, endpoint api, u
 		if res.Body != nil {
 			_ = res.Body.Close()
 		}
-		return fmt.Errorf("%w (Status: %d): %s", ErrUnauthorized,
+		return res.StatusCode(), fmt.Errorf("%w (Status: %d): %s", ErrUnauthorized,
 			res.StatusCode(), truncateBody(body))
 	}
 
-	return finish(res, result)
+	return res.StatusCode(), finish(res, result)
 }
 
 // FallbackTokenTTL is the lifetime [Tino.Login] assumes when the gateway
