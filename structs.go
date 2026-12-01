@@ -93,6 +93,8 @@ type (
 		OrganizationName   string    `json:"organization_name"`
 		// OrganizationPaidAmount is the part of the invoice an organization paid.
 		OrganizationPaidAmount float64 `json:"organization_paid_amount"`
+		// UserID is the payer. Empty when Tino cannot identify them.
+		UserID string `json:"user_id"`
 	}
 	InvoiceCallbackResponse struct {
 		BaseResponse
@@ -176,5 +178,95 @@ type (
 	}
 	NotificationResponse struct {
 		BaseResponse
+	}
+)
+
+// User coupon statuses [Хэрэглэгчийн купоны төлөв]
+const (
+	UserCouponStatusActive    = "active"    // Ашиглах боломжтой
+	UserCouponStatusUsed      = "used"      // Ашигласан
+	UserCouponStatusExpired   = "expired"   // Хугацаа дууссан
+	UserCouponStatusCancelled = "cancelled" // Цуцлагдсан
+	UserCouponStatusInactive  = "inactive"  // Одоогоор ашиглах боломжгүй
+)
+
+// Coupon types [Купоны төрөл]
+const (
+	CouponTypeFixed      = "fixed"
+	CouponTypePercentage = "percentage"
+)
+
+// merchant coupon structs
+type (
+	// MerchantUser [Төлбөр хийсэн хэрэглэгчийн мэдээлэл]
+	MerchantUser struct {
+		UserID    string `json:"user_id"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+		Phone     string `json:"phone"`
+		Email     string `json:"email"`
+	}
+	MerchantUserResponse struct {
+		BaseResponse
+		Data MerchantUser `json:"data"`
+	}
+
+	// Coupon [Merchant-д боломжтой купон]. Type is "fixed" or "percentage".
+	Coupon struct {
+		CouponID    string    `json:"coupon_id"`
+		Name        string    `json:"name"`
+		Type        string    `json:"type"`
+		Amount      float64   `json:"amount"`
+		Description string    `json:"description"`
+		StartDate   time.Time `json:"start_date"`
+		EndDate     time.Time `json:"end_date"`
+	}
+	CouponListResponse struct {
+		BaseResponse
+		MessageKey string   `json:"message_key"`
+		Data       []Coupon `json:"data"`
+	}
+
+	// AssignCouponRequest [Купон олгох хүсэлт]
+	// RequestID is the idempotency key (up to 100 chars): use the invoice id,
+	// one assignment per invoice. It is also sent as the Idempotency-Key header.
+	AssignCouponRequest struct {
+		UserID    string `json:"user_id"`
+		RequestID string `json:"request_id,omitempty"`
+	}
+
+	// UserCoupon [Хэрэглэгчид олгосон купон]
+	UserCoupon struct {
+		UserCouponID string `json:"user_coupon_id"`
+		CouponID     string `json:"coupon_id"`
+		UserID       string `json:"user_id"`
+		Status       string `json:"status"`
+		UsedCount    int    `json:"used_count"`
+		IsAvailable  bool   `json:"is_available"`
+		// ExpiresAt is absent in the cancel and list replies.
+		ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	}
+	UserCouponResponse struct {
+		BaseResponse
+		Data UserCoupon `json:"data"`
+	}
+
+	// AssignCouponResponse [Купон олгосон хариу]
+	// Created is true for HTTP 201 (new assignment) and false for 200 (an
+	// earlier assignment with the same request_id was replayed).
+	AssignCouponResponse struct {
+		UserCoupon UserCoupon
+		Created    bool
+	}
+
+	UserCouponList struct {
+		Items       []UserCoupon `json:"items"`
+		TotalCount  int          `json:"total_count"`
+		CurrentPage int          `json:"current_page"`
+		PageSize    int          `json:"page_size"`
+	}
+	UserCouponListResponse struct {
+		BaseResponse
+		Data UserCouponList `json:"data"`
 	}
 )
