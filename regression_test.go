@@ -325,7 +325,7 @@ func TestFix_Concurrent(t *testing.T) {
 func TestGetUser_DiscountTiers(t *testing.T) {
 	s, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
 		jsonOK(w, map[string]any{"status": true, "data": map[string]any{
-			"id": "u1", "teso_employee": true, "student": false,
+			"profile_picture": "https://example.com/avatar.png", "id": "u1", "teso_employee": true, "student": false,
 			"discount_tiers": []map[string]any{
 				{"min_amount": 0, "max_amount": 5000, "discount_percent": 5},
 				{"min_amount": 5000, "max_amount": nil, "discount_percent": 10},
@@ -336,7 +336,7 @@ func TestGetUser_DiscountTiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !u.TesoEmployee || u.Student || len(u.DiscountTiers) != 2 {
+	if u.ProfilePicture != "https://example.com/avatar.png" || !u.TesoEmployee || u.Student || len(u.DiscountTiers) != 2 {
 		t.Fatalf("unexpected user: %+v", u)
 	}
 	lo, hi := u.DiscountTiers[0], u.DiscountTiers[1]

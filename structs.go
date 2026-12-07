@@ -114,18 +114,19 @@ type (
 	}
 
 	UserInfoResponse struct {
-		ID          string `json:"id"`
-		Email       string `json:"email"`
-		Phone       string `json:"phone"`
-		EbarimtNo   string `json:"ebarimt_no"`
-		FirstName   string `json:"first_name"`
-		LastName    string `json:"last_name"`
-		RegNum      string `json:"reg_num"`
-		Gender      string `json:"gender"`
-		Address     string `json:"address"`
-		Age         int    `json:"age"`
-		CountryName string `json:"country_name"`
-		KycStatus   string `json:"kyc_status"`
+		ProfilePicture string `json:"profile_picture"`
+		ID             string `json:"id"`
+		Email          string `json:"email"`
+		Phone          string `json:"phone"`
+		EbarimtNo      string `json:"ebarimt_no"`
+		FirstName      string `json:"first_name"`
+		LastName       string `json:"last_name"`
+		RegNum         string `json:"reg_num"`
+		Gender         string `json:"gender"`
+		Address        string `json:"address"`
+		Age            int    `json:"age"`
+		CountryName    string `json:"country_name"`
+		KycStatus      string `json:"kyc_status"`
 		// TesoEmployee and Student say which kind of user this is; Tino manages both.
 		TesoEmployee bool `json:"teso_employee"`
 		Student      bool `json:"student"`
